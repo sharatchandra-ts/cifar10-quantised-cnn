@@ -1,5 +1,5 @@
 import torch
-import torch.nn as nn
+from torch import nn
 
 from quant import FakeQuantizeActivation, QuantBits
 
@@ -122,7 +122,7 @@ class GoldenCNNModel(nn.Module):
         print(f"\n{'─' * 58}")
         print(f"  {'Layer':<28} {'Output shape':<18} {'Params':>8}")
         print(f"{'─' * 58}")
-        print(f"  {'Input':<28} {str([in_ch, spatial, spatial]):<18}")
+        print(f"  {'Input':<28} {[in_ch, spatial, spatial]!s:<18}")
 
         for i, (conv, bn) in enumerate(zip(self.conv_layers, self.bn_layers)):
             spatial = spatial // 2
@@ -131,23 +131,119 @@ class GoldenCNNModel(nn.Module):
             b = bn.weight.numel() * 2 if self.use_bn else 0
             total += w + b
             shape = [conv.out_channels, spatial, spatial]
-            print(f"  {tag} Conv{i + 1}+BN+Act+Pool  {str(shape):<18} {w + b:>8,}")
+            print(f"  {tag} Conv{i + 1}+BN+Act+Pool  {shape!s:<18} {w + b:>8,}")
 
         final_ch = self.conv_layers[self.num_active_layers - 1].out_channels
         if self.use_gap:
             c = self.classifier.weight.numel() + self.classifier.bias.numel()
             total += c
-            print(f"  {'GAP':<28} {str([final_ch]):<18} {'—':>8}")
-            print(f"  {'Classifier (Linear)':<28} {str([NUM_CLASSES]):<18} {c:>8,}")
+            print(f"  {'GAP':<28} {[final_ch]!s:<18} {'—':>8}")
+            print(f"  {'Classifier (Linear)':<28} {[NUM_CLASSES]!s:<18} {c:>8,}")
         else:
             for fc in self.fc_layers:
                 p = fc.weight.numel() + fc.bias.numel()
                 total += p
-                print(f"  {'FC':<28} {str([fc.out_features]):<18} {p:>8,}")
+                print(f"  {'FC':<28} {[fc.out_features]!s:<18} {p:>8,}")
             c = self.classifier.weight.numel() + self.classifier.bias.numel()
             total += c
-            print(f"  {'Classifier':<28} {str([NUM_CLASSES]):<18} {c:>8,}")
+            print(f"  {'Classifier':<28} {[NUM_CLASSES]!s:<18} {c:>8,}")
 
         print(f"{'─' * 58}")
         print(f"  {'TOTAL':<28} {'':18} {total:>8,}")
         print(f"{'─' * 58}\n")
+
+
+import brevitas.nn as qnn
+from brevitas.quant import (
+    Int8WeightPerTensorFloat,
+    Int32Bias,
+    Uint8ActPerTensorFloat,
+)
+
+
+class QuantModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+
+        self.act_quant = Uint8ActPerTensorFloat
+        self.weight_quant = Int8WeightPerTensorFloat
+        self.bias_quant = Int32Bias
+
+        # Input tracking
+        self.quant_inp = qnn.QuantIdentity(
+            act_quant=self.act_quant, bit_width=8, return_quant_tensor=True
+        )
+
+        # Conv Block 1: 32x32 -> MaxPool -> 16x16
+        self.conv1 = qnn.QuantConv2d(
+            3, 16, kernel_size=3, padding=1, bias=True,
+            weight_quant=self.weight_quant, weight_bit_width=4,
+            bias_quant=self.bias_quant
+        )
+
+        # Conv Block 2: 16x16 -> MaxPool -> 8x8
+        self.conv2 = qnn.QuantConv2d(
+            16, 32, kernel_size=3, padding=1, bias=True,
+            weight_quant=self.weight_quant, weight_bit_width=4,
+            bias_quant=self.bias_quant
+        )
+
+        # Conv Block 3: 8x8 -> MaxPool -> 4x4
+        self.conv3 = qnn.QuantConv2d(
+            32, 64, kernel_size=3, padding=1, bias=True,
+            weight_quant=self.weight_quant, weight_bit_width=4,
+            bias_quant=self.bias_quant
+        )
+
+        # Conv Block 4: 4x4 -> MaxPool -> 2x2
+        self.conv4 = qnn.QuantConv2d(
+            64, 64, kernel_size=3, padding=1, bias=True,
+            weight_quant=self.weight_quant, weight_bit_width=4,
+            bias_quant=self.bias_quant
+        )
+
+        # Kernel size 2 collapses the 2x2 space completely down to 1x1
+        self.gap = nn.AvgPool2d(kernel_size=2)
+
+        # Re-quantize the output of the GAP layer to lock it back to raw integer bounds
+        self.post_gap_quant = qnn.QuantIdentity(
+            act_quant=self.act_quant, bit_width=8, return_quant_tensor=True
+        )
+
+        # Final Linear layer receives exactly 32 channels
+        self.fc = qnn.QuantLinear(
+            64, 10, bias=True,
+            weight_quant=self.weight_quant, weight_bit_width=4,
+            bias_quant=self.bias_quant
+        )
+
+        self.relu = qnn.QuantReLU(act_quant=Uint8ActPerTensorFloat, bit_width=8, return_quant_tensor=True)
+        self.pool = nn.MaxPool2d(kernel_size=2, stride=2)
+
+    def forward(self, x):
+        out = self.quant_inp(x)
+
+        out = self.conv1(out)
+        out = self.pool(out)
+        out = self.relu(out)
+
+        out = self.conv2(out)
+        out = self.pool(out)
+        out = self.relu(out)
+
+        out = self.conv3(out)
+        out = self.pool(out)
+        out = self.relu(out)
+
+        out = self.conv4(out)
+        out = self.pool(out)
+        out = self.relu(out)
+
+        # Global Average Pool block execution
+        out = self.gap(out)
+        out = torch.flatten(out, 1)
+
+        # Flattened tensor goes through activation mapping before the FC weights hit it
+        out = self.post_gap_quant(out)
+        out = self.fc(out)
+        return out

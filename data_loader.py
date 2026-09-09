@@ -1,7 +1,7 @@
 import torch
 import torchvision
-from torchvision.transforms import v2
 from torch.utils.data import DataLoader, random_split
+from torchvision.transforms import v2
 
 
 def get_cifar10_loaders(
