@@ -129,4 +129,4 @@ if __name__ == "__main__":
         help="Target weight precision label (default: INT4).",
     )
     args = parser.parse_args()
-    main(force_train=args.train, quant_bits_name=args.quant_bits)
+    main(force_train=True, quant_bits_name=args.quant_bits)

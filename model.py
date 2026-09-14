@@ -167,6 +167,7 @@ class QuantModel(nn.Module):
 
         self.act_quant = Uint8ActPerTensorFloat
         self.weight_quant = Int8WeightPerTensorFloat
+        self.weight_width = 4
         self.bias_quant = Int32Bias
 
         # Input tracking
@@ -177,30 +178,34 @@ class QuantModel(nn.Module):
         # Conv Block 1: 32x32 -> MaxPool -> 16x16
         self.conv1 = qnn.QuantConv2d(
             3, 16, kernel_size=3, padding=1, bias=True,
-            weight_quant=self.weight_quant, weight_bit_width=4,
+            weight_quant=self.weight_quant, weight_bit_width=self.weight_width,
             bias_quant=self.bias_quant
         )
+        self.bn1 = nn.BatchNorm2d(16)
 
         # Conv Block 2: 16x16 -> MaxPool -> 8x8
         self.conv2 = qnn.QuantConv2d(
             16, 32, kernel_size=3, padding=1, bias=True,
-            weight_quant=self.weight_quant, weight_bit_width=4,
+            weight_quant=self.weight_quant, weight_bit_width=self.weight_width,
             bias_quant=self.bias_quant
         )
+        self.bn2 = nn.BatchNorm2d(32)
 
         # Conv Block 3: 8x8 -> MaxPool -> 4x4
         self.conv3 = qnn.QuantConv2d(
             32, 64, kernel_size=3, padding=1, bias=True,
-            weight_quant=self.weight_quant, weight_bit_width=4,
+            weight_quant=self.weight_quant, weight_bit_width=self.weight_width,
             bias_quant=self.bias_quant
         )
+        self.bn3 = nn.BatchNorm2d(64)
 
         # Conv Block 4: 4x4 -> MaxPool -> 2x2
         self.conv4 = qnn.QuantConv2d(
             64, 64, kernel_size=3, padding=1, bias=True,
-            weight_quant=self.weight_quant, weight_bit_width=4,
+            weight_quant=self.weight_quant, weight_bit_width=self.weight_width,
             bias_quant=self.bias_quant
         )
+        self.bn4 = nn.BatchNorm2d(64)
 
         # Kernel size 2 collapses the 2x2 space completely down to 1x1
         self.gap = nn.AvgPool2d(kernel_size=2)
@@ -224,18 +229,22 @@ class QuantModel(nn.Module):
         out = self.quant_inp(x)
 
         out = self.conv1(out)
+        out = self.bn1(out)
         out = self.pool(out)
         out = self.relu(out)
 
         out = self.conv2(out)
+        out = self.bn2(out)
         out = self.pool(out)
         out = self.relu(out)
 
         out = self.conv3(out)
+        out = self.bn3(out)
         out = self.pool(out)
         out = self.relu(out)
 
         out = self.conv4(out)
+        out = self.bn4(out)
         out = self.pool(out)
         out = self.relu(out)
 
