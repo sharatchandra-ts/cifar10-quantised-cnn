@@ -7,7 +7,7 @@ model:
   maxpool_size: 2
   # Number of layers (2D convolution + Maxpool + ReLU)
   layer_depth: 4
-  greyscale: true
+  greyscale: false
   # Image input size
   input_size: 32
   # Number of output classes, 10 for the CIFAR10 dataset

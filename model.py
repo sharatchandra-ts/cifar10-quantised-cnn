@@ -20,6 +20,7 @@ class GoldenCNNModel(nn.Module):
         self.use_bn = getattr(cfg, "use_bn", True)
 
         in_ch = 1 if cfg.greyscale else 3
+        self.input_channels = in_ch
 
         # ── Conv blocks ──────────────────────────────────────────────────
         # Each block: Conv(3×3, pad=1, bias=False) → BN → LeakyReLU → MaxPool
@@ -88,7 +89,7 @@ class GoldenCNNModel(nn.Module):
         return self.classifier(x)
 
     def describe(self):
-        in_ch = 1
+        in_ch = self.input_channels
         spatial = self.input_size
         total = 0
         print(f"\n{'─' * 58}")
