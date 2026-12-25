@@ -19,10 +19,10 @@ warnings.filterwarnings("ignore")
 def save_experiment_artifacts(net, quant_bits: QuantBits):
     """Save all artifacts. Order matters — export before convert_qat."""
     print("\n--- Saving Experiment Artifacts ---")
-    os.makedirs("models", exist_ok=True)
 
     # 1. QAT checkpoint (FakeQuantizeWeight wrappers still intact)
     qat_path = f"models/{quant_bits.name}/golden_model_qat_{quant_bits.name}.pt"
+    os.makedirs(os.path.dirname(qat_path), exist_ok=True)
     torch.save(net.state_dict(), qat_path)
     print(f" -> Saved QAT Checkpoint:         {qat_path}")
 

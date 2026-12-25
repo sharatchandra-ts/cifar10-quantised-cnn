@@ -3,6 +3,12 @@ import torchvision
 from torchvision.transforms import v2
 from torch.utils.data import DataLoader, random_split
 
+# Identity RGB normalization keeps zero-padded hardware convolutions equivalent.
+RGB_MEAN = (0.0, 0.0, 0.0)
+RGB_STD = (1.0, 1.0, 1.0)
+GREYSCALE_MEAN = (0.4734,)
+GREYSCALE_STD = (0.2516,)
+
 
 def get_cifar10_loaders(
     root: str = "./data",
@@ -20,7 +26,7 @@ def get_cifar10_loaders(
             v2.ToImage(),
             v2.Grayscale(num_output_channels=1),
             v2.ToDtype(torch.float32, scale=True),
-            v2.Normalize((0.4734,), (0.2516,)),   # CIFAR-10 greyscale stats
+            v2.Normalize(GREYSCALE_MEAN, GREYSCALE_STD),
         ])
         # ── Train transform — with augmentation ──────────────────────────
         # RandomCrop(32, padding=4): pads 4px on each side then crops back
@@ -34,23 +40,21 @@ def get_cifar10_loaders(
             v2.RandomCrop(32, padding=4),
             v2.RandomHorizontalFlip(),
             v2.ToDtype(torch.float32, scale=True),
-            v2.Normalize((0.4734,), (0.2516,)),
+            v2.Normalize(GREYSCALE_MEAN, GREYSCALE_STD),
         ])
         print("Training on greyscale dataset")
     else:
         test_transform = v2.Compose([
             v2.ToImage(),
             v2.ToDtype(torch.float32, scale=True),
-            v2.Normalize((0.4914, 0.4822, 0.4465),
-                         (0.2470, 0.2435, 0.2616)),  # CIFAR-10 RGB stats
+            v2.Normalize(RGB_MEAN, RGB_STD),
         ])
         train_transform = v2.Compose([
             v2.ToImage(),
             v2.RandomCrop(32, padding=4),
             v2.RandomHorizontalFlip(),
             v2.ToDtype(torch.float32, scale=True),
-            v2.Normalize((0.4914, 0.4822, 0.4465),
-                         (0.2470, 0.2435, 0.2616)),
+            v2.Normalize(RGB_MEAN, RGB_STD),
         ])
         print("Training on RGB dataset")
 
